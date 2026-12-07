@@ -22,5 +22,5 @@ impl Value {
     }
 }
 
-pub const MAX_KEY_SIZE: usize = 1024 * 64;
-pub const MAX_VALUE_SIZE: usize = 1024 * 1024 * 64;
+pub const MAX_KEY_SIZE: usize = 1024 * 64; // 64kb
+pub const MAX_VALUE_SIZE: usize = 1024 * 1024 * 64; // 64mb
