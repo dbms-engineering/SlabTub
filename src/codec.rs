@@ -5,9 +5,9 @@ pub fn put_u8(buf: &mut Vec<u8>, v: u8) {
     buf.push(v);
 }
 
-// pub fn put_u16(buf: &mut Vec<u8>, v: u16) {
-//     buf.extend_from_slice(&v.to_le_bytes());
-// }
+pub fn put_u16(buf: &mut Vec<u8>, v: u16) {
+    buf.extend_from_slice(&v.to_le_bytes());
+}
 
 pub fn put_u32(buf: &mut Vec<u8>, v: u32) {
     buf.extend_from_slice(&v.to_le_bytes());
@@ -24,6 +24,12 @@ pub fn put_bytes(buf: &mut Vec<u8>, b: &[u8]) {
     buf.extend_from_slice(b);
 }
 
+// variable length
+pub fn put_bytes_varint(buf: &mut Vec<u8>, b: &[u8]) {
+    put_varint(buf, b.len() as u64);
+    buf.extend_from_slice(b);
+}
+
 const TAG_PUT: u8 = 1;
 const TAG_DELETE: u8 = 2;
 
@@ -37,6 +43,14 @@ pub fn put_entry(buf: &mut Vec<u8>, key: &[u8], value: &Value) {
         }
         Value::Delete => put_u8(buf, TAG_DELETE),
     }
+}
+
+pub fn put_varint(buf: &mut Vec<u8>, mut v: u64) {
+    while v >= 128 {
+        buf.push((v % 128) as u8 + 128);
+        v /= 128;
+    }
+    buf.push(v as u8)
 }
 
 // A value that still point to the buf it was decoded from
@@ -83,6 +97,10 @@ impl<'a> Decoder<'a> {
         Ok(s)
     }
 
+    pub fn u16(&mut self) -> Result<u16> {
+        Ok(u16::from_le_bytes(self.take(2)?.try_into().unwrap()))
+    }
+
     pub fn u8(&mut self) -> Result<u8> {
         Ok(self.take(1)?[0])
     }
@@ -110,4 +128,124 @@ impl<'a> Decoder<'a> {
 
         Ok((key, value))
     }
+
+    pub fn varint(&mut self) -> Result<u64> {
+        let mut result: u64 = 0;
+        let mut shift = 0;
+        loop {
+            let byte = self.u8()?;
+            if shift == 63 && byte > 1 {
+                return Err(corruption("varint is too large for u64"));
+            }
+
+            result |= ((byte & 0x7F) as u64) << shift;
+            if byte < 128 {
+                return Ok(result); // "more" bit is 0: this was the last byte
+            }
+            shift += 7;
+            if shift > 63 {
+                return Err(corruption("varint is longer than 10 bytes"));
+            }
+        }
+    }
+
+    pub fn bytes_varint(&mut self) -> Result<&'a [u8]> {
+        let n = self.varint()?;
+        let n = usize::try_from(n).map_err(|_| corruption("length too large"))?;
+        self.take(n)
+    }
+}
+
+#[test]
+fn u16_roundtrip() {
+    let mut buf = Vec::new();
+    put_u16(&mut buf, 300);
+    assert_eq!(buf, vec![44, 1]);
+
+    let mut d = Decoder::new(&buf);
+    assert_eq!(d.u16().unwrap(), 300);
+    assert!(d.is_empty());
+}
+
+#[test]
+fn u16_needs_two_bytes() {
+    let buf = vec![44];
+    let mut d = Decoder::new(&buf);
+    assert!(d.u16().is_err());
+}
+
+#[test]
+fn varint_300_by_hand() {
+    let mut buf = Vec::new();
+    put_varint(&mut buf, 300);
+    assert_eq!(buf, vec![172, 2]);
+}
+
+#[test]
+fn varint_sizes() {
+    let cases: [(u64, usize); 6] = [
+        (0, 1),
+        (127, 1),
+        (128, 2),
+        (300, 2),
+        (16_383, 2),
+        (16_384, 3),
+    ];
+    for (v, size) in cases {
+        let mut buf = Vec::new();
+        put_varint(&mut buf, v);
+        assert_eq!(buf.len(), size, "{v} should take {size} bytes");
+    }
+    let mut buf = Vec::new();
+    put_varint(&mut buf, u64::MAX);
+    assert_eq!(buf.len(), 10);
+}
+
+#[test]
+fn varint_roundtrip() {
+    let mut values = vec![
+        0,
+        1,
+        127,
+        128,
+        255,
+        256,
+        300,
+        16_383,
+        16_384,
+        u32::MAX as u64,
+        u64::MAX - 1,
+        u64::MAX,
+    ];
+    for shift in 0..64 {
+        values.push(1u64 << shift);
+        values.push((1u64 << shift) - 1);
+    }
+    for v in values {
+        let mut buf = Vec::new();
+        put_varint(&mut buf, v);
+        let mut d = Decoder::new(&buf);
+        assert_eq!(d.varint().unwrap(), v);
+        assert!(d.is_empty());
+    }
+}
+
+#[test]
+fn varint_bad_input_is_an_error() {
+    assert!(Decoder::new(&[]).varint().is_err()); // nothing there
+    assert!(Decoder::new(&[0x80]).varint().is_err()); // says "more", then ends
+    assert!(Decoder::new(&[0xFF; 11]).varint().is_err()); // too long
+    let mut too_big = vec![0xFF; 9];
+    too_big.push(0x02); // would need 65 bits
+    assert!(Decoder::new(&too_big).varint().is_err());
+}
+
+#[test]
+fn varint_saves_space_for_short_keys() {
+    let (mut fixed, mut var) = (Vec::new(), Vec::new());
+    put_bytes(&mut fixed, b"cat");
+    put_bytes_varint(&mut var, b"cat");
+    assert_eq!(fixed.len(), 7); // 4-byte length + 3
+    assert_eq!(var.len(), 4); // 1-byte length + 3
+    assert_eq!(Decoder::new(&var).bytes_varint().unwrap(), b"cat");
 }
