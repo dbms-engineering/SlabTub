@@ -11,7 +11,7 @@ makes is backed by a test.
 ## Quick start
 
 ```bash
-git clone <this-repo-url> && cd slabtub
+git clone https://github.com/dbms-engineering/slabtub.git && cd slabtub
 cargo test                                   # 29 tests
 cargo run --release --example crash_test     # kill it 200 times, check nothing is lost
 ```
@@ -125,7 +125,7 @@ src/
   wal.rs        write-ahead log and recovery
   memtable.rs   sorted in-memory table
   sstable.rs    table builder, reader and iterator
-  bloom.rs      Bloom filter
+  bloom_filter.rs      Bloom filter
   merge.rs      k-way merge, newest wins
   manifest.rs   atomic record of live files
   codec.rs      byte encoding shared by every file

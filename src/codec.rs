@@ -69,7 +69,7 @@ impl ValueRef<'_> {
     }
 }
 
-struct Decoder<'a> {
+pub(crate) struct Decoder<'a> {
     buf: &'a [u8],
     pos: usize,
 }
