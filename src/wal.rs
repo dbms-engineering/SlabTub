@@ -1,3 +1,4 @@
+use super::*;
 use crate::Value;
 use crate::codec::{Decoder, put_entry, put_u32};
 use crate::error::{Error, Result, corruption};
@@ -6,6 +7,10 @@ use std::io::{Read, Write};
 use std::path::Path;
 
 const HEADER: usize = 8;
+
+fn put(v: &str) -> Value {
+    Value::Put(v.as_bytes().to_vec())
+}
 
 pub type Record = (Vec<u8>, Value);
 
@@ -102,4 +107,59 @@ impl Wal {
 
         Ok(())
     }
+}
+
+#[test]
+fn zero_filed_tail_is_ignored() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("t.log");
+    {
+        let (mut wal, _) = Wal::open(&path, false).unwrap();
+        wal.append(b"a", &put("1")).unwrap();
+    }
+    let mut data = std::fs::read(&path).unwrap();
+    data.extend_from_slice(&[0u8; 64]);
+    std::fs::write(&path, data).unwrap();
+    let (_, records) = Wal::open(&path, false).unwrap();
+    assert_eq!(records.len(), 1)
+}
+#[test]
+fn every_possible_torn_page_recovers_the_prefix() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("t.log");
+    {
+        let (mut wal, _) = Wal::open(&path, false).unwrap();
+        for i in 0..5 {
+            wal.append(format!("key{i}").as_bytes(), &put("value"))
+                .unwrap();
+        }
+    }
+    let full = std::fs::read(&path).unwrap();
+    let rec_len = full.len() / 5;
+    for cut in 0..full.len() {
+        std::fs::write(&path, &full[..cut]).unwrap();
+        let (mut wal, recs) = Wal::open(&path, false).unwrap();
+        assert_eq!(recs.len(), cut / rec_len, "cut at {cut}");
+        // The tail was trimmed, so a new record lands right after the last good one.
+        wal.append(b"new", &put("x")).unwrap();
+        drop(wal);
+        let (_, recs2) = Wal::open(&path, false).unwrap();
+        assert_eq!(recs2.len(), cut / rec_len + 1);
+        assert_eq!(recs2.last().unwrap().0, b"new");
+    }
+
+}
+
+#[test]
+fn records_survive_reopen(){
+    let dir= tempfile::tempdir().unwrap();
+    let path= dir.path().join("t.log");
+    {
+        let (mut wal, records)= Wal::open(&path,false ).unwrap();
+        assert!(records.is_empty());
+        wal.append(b"a", &put("1")).unwrap();
+        wal.append(b"b", &Value::Delete).unwrap();
+    }
+    let (_, recs) = Wal::open(&path, true).unwrap();
+    assert_eq!(recs, vec![(b"a".to_vec(), put("1")), (b"b".to_vec(), Value::Delete)]);
 }

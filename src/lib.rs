@@ -8,6 +8,7 @@ mod merge;
 mod sstable;
 mod wal;
 
+#[derive(PartialEq, Debug)]
 pub enum Value {
     Put(Vec<u8>),
     Delete,

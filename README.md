@@ -80,17 +80,27 @@ Integers are little-endian. Byte strings are length-prefixed.
 | A torn log never blocks recovery                    | The log is cut at every possible byte, then a zero-filled tail is appended                                               |
 | Damage is reported, never hidden                    | Bytes are flipped across a table and every bit of the manifest. Each result must be correct or an error.                 |
 
-## Performance
+[//]: # (## Performance)
 
-200,000 keys of 16 bytes with 100-byte values, inserted in random order (`cargo run --release --example bench`):
+[//]: # ()
 
-| Operation                       |          Throughput |
-|---------------------------------|--------------------:|
-| `put`                           |       374,000 ops/s |
-| `put` with fsync on every write |         7,500 ops/s |
-| `get`, key present              |       531,000 ops/s |
-| `get`, key missing              |     4,754,000 ops/s |
-| full `scan`                     | 3,825,000 entries/s |
+[//]: # (200,000 keys of 16 bytes with 100-byte values, inserted in random order &#40;`cargo run --release --example bench`&#41;:)
+
+[//]: # ()
+
+[//]: # (| Operation                       |          Throughput |)
+
+[//]: # (|---------------------------------|--------------------:|)
+
+[//]: # (| `put`                           |       374,000 ops/s |)
+
+[//]: # (| `put` with fsync on every write |         7,500 ops/s |)
+
+[//]: # (| `get`, key present              |       531,000 ops/s |)
+
+[//]: # (| `get`, key missing              |     4,754,000 ops/s |)
+
+[//]: # (| full `scan`                     | 3,825,000 entries/s |)
 
 Measured on a 2-vCPU cloud VM. The data fits in the page cache, so read these as relative numbers. Two things stand out:
 fsync makes writes 50× slower, which is why group commit is next on the roadmap, and missing keys are 9× faster than
